@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, HTMLResponse
 
 from app.api.v1 import auth, citizens, drivers, admin
 from app.websocket.manager import manager
@@ -182,6 +182,12 @@ async def health_check():
 async def root_redirect():
     """Redirect root to the frontend app."""
     return RedirectResponse(url="/app/index.html")
+
+
+@app.api_route("/google0b009bd7d4f8feb6.html", methods=["GET", "HEAD"], include_in_schema=False)
+async def google_site_verification():
+    """Serve Google Search Console verification file at root."""
+    return HTMLResponse(content="google-site-verification: google0b009bd7d4f8feb6.html")
 
 
 @app.websocket("/api/ws/driver/{driver_id}")
