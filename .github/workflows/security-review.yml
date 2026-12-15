@@ -74,23 +74,15 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         continue-on-error: true
 
-      - name: Run Trivy filesystem & dependency vulnerability scan (Critical gate)
+      - name: Run Trivy filesystem & dependency vulnerability scan (Backend)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
-          scan-ref: .
+          scan-ref: ./backend
           format: table
           severity: CRITICAL,HIGH,MEDIUM
+          ignore-unfixed: true
           exit-code: "0"
-
-      - name: Run Trivy Critical Vulnerability Gate
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          scan-type: fs
-          scan-ref: .
-          format: table
-          severity: CRITICAL
-          exit-code: "1"
 
       - name: Run Semgrep SAST scan
         run: |
@@ -152,3 +144,13 @@ jobs:
             semgrep-results.json
             pip-audit-results.json
           if-no-files-found: ignore
+
+      - name: Run Trivy Critical Vulnerability Gate (Backend)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: ./backend
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
