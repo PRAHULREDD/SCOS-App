@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 import uuid
 from pathlib import Path
@@ -24,6 +25,7 @@ from app.services.storage_service import (
 from app.models.domain import User, DriverTask, Complaint
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 STORAGE_DIR = Path(__file__).resolve().parent.parent.parent.parent / "uploads" / "proof_photos"
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
@@ -241,9 +243,10 @@ async def complete_pickup(
             )
             created_storage_key = storage_key
             proof_url = f"/api/driver/proof/{task.id}"
-        except Exception as e:
+        except Exception:
             await db.rollback()
-            raise HTTPException(status_code=500, detail=f"Failed to persist proof photo: {e}")
+            logger.exception("Failed to persist proof photo for task %s", task.id)
+            raise HTTPException(status_code=500, detail="Failed to persist proof photo")
 
     try:
         if proof_url:
@@ -261,14 +264,15 @@ async def complete_pickup(
         await db.commit()
         await db.refresh(task)
         await db.refresh(complaint)
-    except Exception as e:
+    except Exception:
         await db.rollback()
         if created_storage_key:
             try:
                 await storage.delete_file(created_storage_key)
             except Exception:
                 pass
-        raise HTTPException(status_code=500, detail=f"Database commit failed during pickup completion: {e}")
+        logger.exception("Database commit failed during pickup completion for task %s", task.id)
+        raise HTTPException(status_code=500, detail="Internal error during pickup completion")
 
     resp = {
         "message": "Pickup marked as complete",
@@ -329,8 +333,9 @@ async def get_proof_photo(
             if await storage.exists(candidate_key):
                 stored_file = await storage.get_file(candidate_key)
                 break
-        except StorageError as e:
-            raise HTTPException(status_code=500, detail=f"Storage provider error: {e}")
+        except StorageError:
+            logger.exception("Storage provider error retrieving proof for task %s", task_id)
+            raise HTTPException(status_code=500, detail="Storage provider error")
 
     # Step 2: Legacy local-file compatibility fallback
     if stored_file is None:
@@ -360,8 +365,9 @@ async def get_proof_photo(
                 }
                 media_type = media_map.get(ext, "application/octet-stream")
                 stored_file = StoredFile(content=content, content_type=media_type)
-            except Exception as e:
-                raise HTTPException(status_code=500, detail=f"Failed to read legacy proof photo: {e}")
+            except Exception:
+                logger.exception("Failed to read legacy proof photo for task %s", task_id)
+                raise HTTPException(status_code=500, detail="Failed to read proof photo")
         elif len(legacy_matches) > 1:
             raise HTTPException(
                 status_code=409,

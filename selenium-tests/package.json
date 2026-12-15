@@ -1,0 +1,14 @@
+{
+  "name": "scos-selenium-tests",
+  "version": "1.0.0",
+  "description": "Selenium WebDriver E2E test suite and Excel reporter for SCOS web frontend",
+  "scripts": {
+    "test": "node tests/login-tests.js",
+    "audit-reports": "node generate_reports.js"
+  },
+  "dependencies": {
+    "chromedriver": "^147.0.0",
+    "exceljs": "^4.4.0",
+    "selenium-webdriver": "^4.41.0"
+  }
+}

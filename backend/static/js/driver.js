@@ -20,7 +20,7 @@ const DriverSocketController = {
     activeAuthProbePromise: null,
     activeReconnectPromise: null,
 
-    getWsUrl() {
+    getWsUrl(ticket = null) {
         const userId = localStorage.getItem('user_id');
         const wsToken = (typeof API !== 'undefined' && typeof API.getToken === 'function')
             ? API.getToken()
@@ -30,17 +30,18 @@ const DriverSocketController = {
             return null;
         }
 
+        const qs = ticket ? `ticket=${encodeURIComponent(ticket)}` : `token=${encodeURIComponent(wsToken)}`;
         if (window.SCOS_CONFIG && typeof window.SCOS_CONFIG.getWsUrl === 'function') {
-            return window.SCOS_CONFIG.getWsUrl(`/api/ws/driver/${userId}?token=${encodeURIComponent(wsToken)}`);
+            return window.SCOS_CONFIG.getWsUrl(`/api/ws/driver/${userId}?${qs}`);
         }
 
         const protocol = (window.location.protocol === 'https:' || window.location.href.includes('onrender')) ? 'wss:' : 'ws:';
         const isNative = (window.Capacitor && window.Capacitor.isNativePlatform()) || window.location.protocol === 'file:';
         const wsBaseUrl = isNative ? 'scos-app.onrender.com' : window.location.host;
-        return `${protocol}//${wsBaseUrl}/api/ws/driver/${userId}?token=${encodeURIComponent(wsToken)}`;
+        return `${protocol}//${wsBaseUrl}/api/ws/driver/${userId}?${qs}`;
     },
 
-    connect() {
+    async connect() {
         if (this.isExplicitClose || this.isAuthForbidden) {
             return;
         }
@@ -54,7 +55,21 @@ const DriverSocketController = {
             this.retryTimer = null;
         }
 
-        const wsUrl = this.getWsUrl();
+        let wsTicket = null;
+        try {
+            if (typeof API !== 'undefined' && typeof API.request === 'function') {
+                const res = await API.request('/api/auth/ws-ticket', { method: 'POST' });
+                if (res && res.ticket) wsTicket = res.ticket;
+            }
+        } catch (err) {
+            console.warn("[DriverSocket] Failed to obtain WS ticket; falling back:", err);
+        }
+
+        if (this.isExplicitClose || this.isAuthForbidden) {
+            return;
+        }
+
+        const wsUrl = this.getWsUrl(wsTicket);
         if (!wsUrl) {
             console.warn("[DriverSocket] Missing credentials or backend URL; connection skipped.");
             return;

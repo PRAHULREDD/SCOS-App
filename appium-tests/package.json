@@ -1,0 +1,13 @@
+{
+  "name": "scos-appium-tests",
+  "version": "1.0.0",
+  "description": "Appium + WebdriverIO Android E2E test suite and Excel reporter for SCOS mobile app",
+  "scripts": {
+    "test": "node tests/app-e2e-tests.js",
+    "export-report": "node tests/app-e2e-tests.js --export-matrix"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "webdriverio": "^9.0.0"
+  }
+}

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc
 
@@ -140,6 +140,8 @@ async def get_illegal_dumping(
 
 @router.get("/complaints")
 async def list_complaints(
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=500),
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(verify_admin)
 ):
@@ -148,7 +150,7 @@ async def list_complaints(
     Used by admin.js to display pending/in-progress complaints and enable driver assignment.
     """
     result = await db.execute(
-        select(Complaint).order_by(desc(Complaint.created_at))
+        select(Complaint).order_by(desc(Complaint.created_at)).offset(skip).limit(limit)
     )
     complaints = result.scalars().all()
     return {
@@ -173,6 +175,8 @@ async def list_complaints(
 
 @router.get("/drivers")
 async def list_drivers(
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=500),
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(verify_admin)
 ):
@@ -181,7 +185,7 @@ async def list_drivers(
     Used by admin.js to populate the driver selection dropdown during task assignment.
     """
     result = await db.execute(
-        select(User).filter(User.role == "DRIVER").order_by(User.name)
+        select(User).filter(User.role == "DRIVER").order_by(User.name).offset(skip).limit(limit)
     )
     drivers = result.scalars().all()
     return {

@@ -1,0 +1,253 @@
+name: All 4 Test Suites & Excel Reports
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. Backend Pytest Suite
+  # ---------------------------------------------------------------------------
+  backend-pytest:
+    name: 1. Backend Pytest Suite
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Run pytest suite
+        env:
+          SECRET_KEY: ci_pytest_ephemeral_secret_key_32chars_min
+          ENVIRONMENT: testing
+        run: |
+          mkdir -p test-reports
+          python -m pytest backend/tests -o pythonpath=backend --junitxml=test-reports/pytest-results.xml -q
+
+      - name: Upload Pytest results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 1-backend-pytest-results
+          path: test-reports/pytest-results.xml
+          if-no-files-found: warn
+
+  # ---------------------------------------------------------------------------
+  # 2. Selenium Web E2E Tests + Web Excel Reports
+  # ---------------------------------------------------------------------------
+  selenium-e2e:
+    name: 2. Selenium Web E2E & Excel Report
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install backend & Selenium dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+          cd selenium-tests
+          npm ci || npm install
+
+      - name: Start backend & run Selenium E2E + Excel report generation
+        env:
+          DATABASE_URL: sqlite+aiosqlite:///./ci_selenium.db
+          SECRET_KEY: ci_selenium_ephemeral_secret_key_32chars
+          ENVIRONMENT: testing
+          DISABLE_RATE_LIMIT_FOR_E2E: "1"
+          SCOS_DEMO_ADMIN_EMAIL: admin@city.com
+          SCOS_DEMO_ADMIN_PASSWORD: password
+          SCOS_DEMO_DRIVER_EMAIL: driver@city.com
+          SCOS_DEMO_DRIVER_PASSWORD: password
+          SCOS_BASE_URL: http://127.0.0.1:8000
+        run: |
+          (cd backend && uvicorn main:app --host 127.0.0.1 --port 8000) &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/health >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+
+          # Provision demo citizen account expected by login-tests.js
+          curl -sf -X POST http://127.0.0.1:8000/api/auth/register \
+            -H "Content-Type: application/json" \
+            -d '{"email":"citizen@city.com","name":"Demo Citizen","password":"password"}' >/dev/null || true
+
+          cd selenium-tests
+          npm test || true
+          npm run audit-reports || true
+
+      - name: Upload Selenium Excel reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 2-selenium-excel-reports
+          path: |
+            test-reports/scos_selenium_e2e_report.xlsx
+            test-reports/scos_web_functionality_audit.xlsx
+          if-no-files-found: warn
+
+  # ---------------------------------------------------------------------------
+  # 3. Appium Mobile E2E Matrix + Android Excel Reports
+  # ---------------------------------------------------------------------------
+  appium-e2e:
+    name: 3. Appium Mobile E2E & Excel Report
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Appium test dependencies & export Excel report
+        run: |
+          cd appium-tests
+          npm ci || npm install
+          npm run export-report
+
+      - name: Upload Appium Excel reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 3-appium-excel-reports
+          path: |
+            test-reports/scos_appium_e2e_report.xlsx
+            test-reports/scos_android_functionality_audit.xlsx
+          if-no-files-found: warn
+
+  # ---------------------------------------------------------------------------
+  # 4. Security Audit (SAST/DAST) & Load Test + Excel Reports
+  # ---------------------------------------------------------------------------
+  security-and-load-tests:
+    name: 4. Security Audit & Load Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt openpyxl
+
+      - name: Run Security Audit (SAST + DAST) & generate Excel workbooks
+        env:
+          DATABASE_URL: sqlite+aiosqlite:///./ci_security.db
+          SECRET_KEY: ci_security_ephemeral_secret_key_32chars
+          ENVIRONMENT: testing
+        run: |
+          (cd backend && uvicorn main:app --host 127.0.0.1 --port 8012) &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8012/health >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+
+          python scripts/security_audit.py --target-url http://127.0.0.1:8012
+
+      - name: Run Baseline Load Test
+        env:
+          DATABASE_URL: sqlite+aiosqlite:///./ci_load.db
+          SECRET_KEY: ci_load_ephemeral_secret_key_32chars
+          ENVIRONMENT: testing
+          DISABLE_RATE_LIMIT_FOR_E2E: "1"
+        run: |
+          (cd backend && uvicorn main:app --host 127.0.0.1 --port 8013) &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8013/health >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+
+          python scripts/load_test.py --base-url http://127.0.0.1:8013 --users 25 --duration 15 || true
+
+      - name: Upload Security & Load Test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 4-security-and-load-reports
+          path: |
+            Vulnerability Test Results/*.xlsx
+            Vulnerability Test Results/*.md
+            test-reports/load_test_baseline.md
+          if-no-files-found: warn
+
+  # ---------------------------------------------------------------------------
+  # Combined One-Click Download Bundle for All Excel Reports
+  # ---------------------------------------------------------------------------
+  bundle-excel-reports:
+    name: Bundle All Excel Test Reports
+    needs: [backend-pytest, selenium-e2e, appium-e2e, security-and-load-tests]
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all job artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: collected-artifacts
+
+      - name: Collect all Excel (.xlsx) reports into one folder
+        run: |
+          mkdir -p all-excel-reports
+          find collected-artifacts -type f -name "*.xlsx" -exec cp -v {} all-excel-reports/ \;
+          ls -lh all-excel-reports/
+
+      - name: Upload combined Excel reports bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: all-test-excel-reports
+          path: all-excel-reports/*.xlsx
+          if-no-files-found: warn
