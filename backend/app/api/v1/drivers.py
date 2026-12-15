@@ -230,11 +230,12 @@ async def complete_pickup(
     if claim_res.rowcount != 1:
         raise HTTPException(status_code=409, detail="Pickup already completed")
 
+    task_id = task.id
     created_storage_key: Optional[str] = None
     proof_url: Optional[str] = None
 
     if file_bytes is not None and verified_ext is not None:
-        storage_key = f"proofs/tasks/task_{task.id}{verified_ext}"
+        storage_key = f"proofs/tasks/task_{task_id}{verified_ext}"
         try:
             await storage.save_file(
                 key=storage_key,
@@ -242,17 +243,17 @@ async def complete_pickup(
                 content_type=content_type
             )
             created_storage_key = storage_key
-            proof_url = f"/api/driver/proof/{task.id}"
+            proof_url = f"/api/driver/proof/{task_id}"
         except Exception:
             await db.rollback()
-            logger.exception("Failed to persist proof photo for task %s", task.id)
+            logger.exception("Failed to persist proof photo for task %s", task_id)
             raise HTTPException(status_code=500, detail="Failed to persist proof photo")
 
     try:
         if proof_url:
             await db.execute(
                 update(DriverTask)
-                .where(DriverTask.id == task.id)
+                .where(DriverTask.id == task_id)
                 .values(proof_photo_url=proof_url)
             )
 
@@ -271,7 +272,7 @@ async def complete_pickup(
                 await storage.delete_file(created_storage_key)
             except Exception:
                 pass
-        logger.exception("Database commit failed during pickup completion for task %s", task.id)
+        logger.exception("Database commit failed during pickup completion for task %s", task_id)
         raise HTTPException(status_code=500, detail="Internal error during pickup completion")
 
     resp = {

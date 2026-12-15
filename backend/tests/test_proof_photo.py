@@ -553,7 +553,7 @@ async def test_12_db_commit_failure_cleans_up_newly_created_storage_object(clien
             headers={"Authorization": f"Bearer {driver_token}"}
         )
         assert response.status_code == 500
-        assert "Database commit failed during pickup completion" in response.json()["detail"]
+        assert "Internal error during pickup completion" in response.json()["detail"]
 
     # Newly created object was cleaned up
     expected_new_key = f"proofs/tasks/task_{fixture['task_id']}.jpg"
