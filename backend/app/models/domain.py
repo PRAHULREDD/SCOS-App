@@ -29,6 +29,7 @@ class Complaint(Base):
     lat = Column(Float)
     lng = Column(Float)
     created_at = Column(DateTime, default=_utcnow)
+    before_photo_url = Column(String, nullable=True)
     proof_photo_url = Column(String, nullable=True)
 
 class DriverLocation(Base):

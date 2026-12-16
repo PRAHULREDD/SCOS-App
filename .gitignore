@@ -89,3 +89,12 @@ backend/uploads/
 *.keystore
 key.properties
 keystore.properties
+
+# Local manual test images
+/waste.jpg
+/clean.png
+
+# Internal audit, memory, and patent documents (kept locally only)
+/SCOS_*.md
+/SCOS_PATENT_DOCUMENT.docx
+/docs/reports/

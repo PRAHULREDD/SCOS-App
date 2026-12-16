@@ -184,21 +184,31 @@ document.addEventListener('DOMContentLoaded', () => {
                     ` : '';
 
                     const hasProof = c.status === "RESOLVED" && Boolean(c.proof_photo_url);
+                    const hasBefore = Boolean(c.before_photo_url);
                     const safeProofUrl = hasProof ? escapeHtml(c.proof_photo_url) : '';
+                    const safeBeforeUrl = hasBefore ? escapeHtml(c.before_photo_url) : '';
                     const safeWasteType = escapeHtml(c.waste_type || "General");
                     const safeArea = escapeHtml(c.area || "Area");
 
-                    const proofActionHtml = hasProof ? `
+                    let btnLabel = "View Collection Proof";
+                    if (hasBefore && hasProof) {
+                        btnLabel = "View Before & After";
+                    } else if (hasBefore && !hasProof) {
+                        btnLabel = "View Reported Photo";
+                    }
+
+                    const proofActionHtml = (hasProof || hasBefore) ? `
                         <div class="mt-2">
                             <button type="button"
                                     data-action="view-citizen-proof"
                                     data-proof-url="${safeProofUrl}"
+                                    data-before-url="${safeBeforeUrl}"
                                     data-complaint-id="${c.id}"
                                     data-waste-type="${safeWasteType}"
                                     data-area="${safeArea}"
                                     class="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-300 rounded-full text-xs font-semibold transition-all active:scale-95 shadow-sm">
-                                <span class="material-symbols-outlined text-[15px]">photo_camera</span>
-                                <span>View Collection Proof</span>
+                                <span class="material-symbols-outlined text-[15px]">${(hasBefore && hasProof) ? 'compare' : 'photo_camera'}</span>
+                                <span>${btnLabel}</span>
                             </button>
                         </div>
                     ` : '';
@@ -455,6 +465,100 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
 
+        // Waste Photo (Before Cleanup) preview & removal
+        const wastePhotoInput = document.getElementById('waste-photo-input');
+        const choosePhotoBtn = document.getElementById('btn-choose-waste-photo');
+        const removePhotoBtn = document.getElementById('btn-remove-waste-photo');
+        const photoPlaceholder = document.getElementById('waste-photo-placeholder');
+        const photoPreviewWrap = document.getElementById('waste-photo-preview-wrap');
+        const photoPreviewImg = document.getElementById('waste-photo-preview');
+        const photoNameEl = document.getElementById('waste-photo-name');
+        const aiStatusBox = document.getElementById('waste-ai-status');
+        const aiBadge = document.getElementById('waste-ai-badge');
+        const aiMeta = document.getElementById('waste-ai-meta');
+        const aiSummary = document.getElementById('waste-ai-summary');
+        let _previewUrl = null;
+
+        async function runLiveWasteRealityCheck(file) {
+            if (!aiStatusBox || !aiBadge || !aiSummary) return;
+            aiStatusBox.className = 'text-left rounded-xl p-3 border text-xs space-y-1 bg-slate-50 border-slate-200 text-slate-700';
+            aiStatusBox.classList.remove('hidden');
+            aiBadge.innerHTML = '<span class="material-symbols-outlined text-[16px] animate-spin">sync</span> Checking live photo reality...';
+            if (aiMeta) aiMeta.textContent = '';
+            aiSummary.textContent = 'Analyzing image clarity and waste presence...';
+
+            try {
+                const fd = new FormData();
+                fd.append('waste_photo', file);
+                const res = await API.request('/api/citizen/analyze_waste_photo', {
+                    method: 'POST',
+                    body: fd,
+                });
+                const pct = Math.round((res.confidence || 0) * 100);
+                if (res.waste_detected) {
+                    aiStatusBox.className = 'text-left rounded-xl p-3 border text-xs space-y-1 bg-emerald-50 border-emerald-200 text-emerald-900';
+                    aiBadge.innerHTML = '<span class="material-symbols-outlined text-[16px] text-emerald-700">verified</span> Live Reality Verified';
+                } else {
+                    aiStatusBox.className = 'text-left rounded-xl p-3 border text-xs space-y-1 bg-amber-50 border-amber-200 text-amber-900';
+                    aiBadge.innerHTML = '<span class="material-symbols-outlined text-[16px] text-amber-700">warning</span> Unclear / Low-Detail Photo';
+                }
+                if (aiMeta) {
+                    aiMeta.textContent = `${pct}% · ${res.model || 'analyzer'}`;
+                }
+                aiSummary.textContent = res.reality_summary || '';
+
+                if (res.suggested_waste_type) {
+                    const radios = reportForm.querySelectorAll('input[name="waste_type"]');
+                    radios.forEach((r) => {
+                        const label = r.closest('label')?.querySelector('span.text-label-sm')?.textContent?.trim();
+                        if (label && label.toLowerCase() === String(res.suggested_waste_type).toLowerCase()) {
+                            r.checked = true;
+                        }
+                    });
+                }
+            } catch (err) {
+                aiStatusBox.className = 'text-left rounded-xl p-3 border text-xs space-y-1 bg-rose-50 border-rose-200 text-rose-900';
+                aiBadge.innerHTML = '<span class="material-symbols-outlined text-[16px]">error</span> Photo Check Failed';
+                if (aiMeta) aiMeta.textContent = '';
+                aiSummary.textContent = err.message || 'Could not verify photo.';
+            }
+        }
+
+        if (choosePhotoBtn && wastePhotoInput) {
+            choosePhotoBtn.addEventListener('click', () => wastePhotoInput.click());
+        }
+        if (wastePhotoInput) {
+            wastePhotoInput.addEventListener('change', () => {
+                const file = wastePhotoInput.files && wastePhotoInput.files[0];
+                if (!file) return;
+                if (file.size > 5 * 1024 * 1024) {
+                    window.showToast("Photo must be 5 MB or smaller.", "error");
+                    wastePhotoInput.value = "";
+                    return;
+                }
+                if (_previewUrl) URL.revokeObjectURL(_previewUrl);
+                _previewUrl = URL.createObjectURL(file);
+                if (photoPreviewImg) photoPreviewImg.src = _previewUrl;
+                if (photoNameEl) photoNameEl.textContent = file.name;
+                photoPlaceholder?.classList.add('hidden');
+                photoPreviewWrap?.classList.remove('hidden');
+                runLiveWasteRealityCheck(file);
+            });
+        }
+        if (removePhotoBtn && wastePhotoInput) {
+            removePhotoBtn.addEventListener('click', () => {
+                wastePhotoInput.value = "";
+                if (_previewUrl) {
+                    URL.revokeObjectURL(_previewUrl);
+                    _previewUrl = null;
+                }
+                if (photoPreviewImg) photoPreviewImg.removeAttribute('src');
+                aiStatusBox?.classList.add('hidden');
+                photoPreviewWrap?.classList.add('hidden');
+                photoPlaceholder?.classList.remove('hidden');
+            });
+        }
+
         reportForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             const submitBtn = reportForm.querySelector('button[type="submit"]');
@@ -480,22 +584,41 @@ document.addEventListener('DOMContentLoaded', () => {
             submitBtn.disabled = true;
 
             try {
-                // Submit real GPS or null — NEVER submit fabricated/Bengaluru coordinates
-                const payload = {
-                    zone: zone,
-                    area: area,
-                    description: description || null,
-                    lat: currentLocation ? currentLocation.lat : null,
-                    lng: currentLocation ? currentLocation.lng : null,
-                    waste_type: wasteType,
-                    severity_level: "MEDIUM"
-                };
+                const selectedFile = wastePhotoInput && wastePhotoInput.files && wastePhotoInput.files[0];
+                let response;
 
-                const response = await API.request('/api/citizen/report_issue', {
-                    method: 'POST',
-                    body: JSON.stringify(payload),
-                    headers: { 'Content-Type': 'application/json' }
-                });
+                if (selectedFile) {
+                    const formData = new FormData();
+                    formData.append('zone', zone);
+                    formData.append('area', area);
+                    if (description) formData.append('description', description);
+                    if (currentLocation && currentLocation.lat !== null) formData.append('lat', String(currentLocation.lat));
+                    if (currentLocation && currentLocation.lng !== null) formData.append('lng', String(currentLocation.lng));
+                    formData.append('waste_type', wasteType);
+                    formData.append('severity_level', "MEDIUM");
+                    formData.append('waste_photo', selectedFile);
+
+                    response = await API.request('/api/citizen/report_issue', {
+                        method: 'POST',
+                        body: formData
+                    });
+                } else {
+                    const payload = {
+                        zone: zone,
+                        area: area,
+                        description: description || null,
+                        lat: currentLocation ? currentLocation.lat : null,
+                        lng: currentLocation ? currentLocation.lng : null,
+                        waste_type: wasteType,
+                        severity_level: "MEDIUM"
+                    };
+
+                    response = await API.request('/api/citizen/report_issue', {
+                        method: 'POST',
+                        body: JSON.stringify(payload),
+                        headers: { 'Content-Type': 'application/json' }
+                    });
+                }
 
                 // Update local points from actual backend response
                 if (response.points !== undefined) {
@@ -560,6 +683,95 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     loadRewards();
 
+    // ---- Neighborhood Wellness Before & After Feed ----
+    const _wellnessObjectUrls = [];
+    const loadNeighborhoodWellness = async () => {
+        const feedEl = document.getElementById('neighborhood-wellness-feed');
+        const badgeEl = document.getElementById('wellness-verified-badge');
+        if (!feedEl) return;
+
+        try {
+            const data = await API.request('/api/citizen/neighborhood_wellness', { method: 'GET' });
+            const summary = data.summary || {};
+            const cleanups = data.cleanups || [];
+
+            if (badgeEl) {
+                badgeEl.textContent = `${summary.verified_cleanups || 0} Verified Cleanups`;
+            }
+
+            if (cleanups.length === 0) {
+                feedEl.innerHTML = `
+                    <div class="col-span-full py-6 bg-surface-container-low rounded-xl border border-outline-variant/20 text-center px-4">
+                        <span class="material-symbols-outlined text-primary text-3xl mb-1">eco</span>
+                        <p class="text-sm font-medium text-on-surface">No resolved cleanups yet.</p>
+                        <p class="text-xs text-on-surface-variant mt-0.5">Once a driver completes a pickup, Before &amp; After photos appear here side-by-side.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            feedEl.innerHTML = cleanups.map(item => `
+                <div class="bg-surface-container-lowest border border-outline-variant/20 rounded-2xl p-4 space-y-3 shadow-sm">
+                    <div class="flex items-start justify-between gap-2">
+                        <div>
+                            <h4 class="font-title-md text-sm font-bold text-on-surface">${escapeHtml(item.waste_type || 'General')} — ${escapeHtml(item.area || item.zone || 'Neighborhood')}</h4>
+                            <p class="text-xs text-on-surface-variant">${escapeHtml(item.zone || '')}${item.created_at ? ' · ' + new Date(item.created_at).toLocaleDateString() : ''}</p>
+                        </div>
+                        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">${escapeHtml(item.status)}</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div class="rounded-xl overflow-hidden border border-amber-200 bg-amber-50/40">
+                            <div class="px-2.5 py-1 bg-amber-100/80 text-amber-900 text-[11px] font-bold uppercase tracking-wider flex items-center gap-1">
+                                <span class="material-symbols-outlined text-[14px]">report_problem</span>
+                                Before (Reported)
+                            </div>
+                            <div class="aspect-video flex items-center justify-center bg-slate-100">
+                                ${item.before_photo_url
+                                    ? `<img data-auth-img="${escapeHtml(item.before_photo_url)}" alt="Before cleanup" class="w-full h-full object-cover" />`
+                                    : `<span class="text-[11px] text-slate-400 px-2 text-center">No photo uploaded</span>`}
+                            </div>
+                        </div>
+                        <div class="rounded-xl overflow-hidden border border-emerald-200 bg-emerald-50/40">
+                            <div class="px-2.5 py-1 bg-emerald-100/80 text-emerald-900 text-[11px] font-bold uppercase tracking-wider flex items-center gap-1">
+                                <span class="material-symbols-outlined text-[14px]">verified</span>
+                                After (Cleaned)
+                            </div>
+                            <div class="aspect-video flex items-center justify-center bg-slate-100">
+                                ${item.after_photo_url
+                                    ? `<img data-auth-img="${escapeHtml(item.after_photo_url)}" alt="After cleanup" class="w-full h-full object-cover" />`
+                                    : `<span class="text-[11px] text-slate-400 px-2 text-center">Awaiting proof</span>`}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+
+            // Fetch authenticated image blobs for all Before/After thumbnails
+            const authImgs = feedEl.querySelectorAll('img[data-auth-img]');
+            authImgs.forEach(async (img) => {
+                const url = img.getAttribute('data-auth-img');
+                if (!url) return;
+                try {
+                    const blob = await API.fetchProofPhotoBlob(url);
+                    const objUrl = URL.createObjectURL(blob);
+                    _wellnessObjectUrls.push(objUrl);
+                    img.src = objUrl;
+                } catch (e) {
+                    img.alt = 'Photo unavailable';
+                }
+            });
+        } catch (err) {
+            console.error("Failed to load Neighborhood Wellness feed", err);
+            feedEl.innerHTML = `<p class="text-xs text-error col-span-full p-2">Unable to load Neighborhood Wellness feed.</p>`;
+        }
+    };
+    loadNeighborhoodWellness();
+    window.addEventListener('beforeunload', () => {
+        while (_wellnessObjectUrls.length) {
+            URL.revokeObjectURL(_wellnessObjectUrls.pop());
+        }
+    });
+
     // Redeem handler exposed to window so onclick works
     window.redeemReward = async (rewardId, cost, title) => {
         const currentPoints = Number(localStorage.getItem('eco_points') || "0");
@@ -581,8 +793,9 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 });
 
-// ---- Collection Proof Photo Viewer Functions ----
+// ---- Collection Proof & Before/After Photo Viewer Functions ----
 let _citizenProofObjectUrl = null;
+let _citizenBeforeObjectUrl = null;
 let _citizenAbortController = null;
 let _citizenRequestGen = 0;
 
@@ -593,27 +806,39 @@ function ensureCitizenProofModal() {
         modal.id = 'citizen-proof-modal';
         modal.className = 'fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4 hidden backdrop-blur-sm';
         modal.innerHTML = `
-          <div class="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-lg p-6 space-y-4 shadow-2xl border border-slate-100 dark:border-slate-800">
+          <div class="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-2xl p-6 space-y-4 shadow-2xl border border-slate-100 dark:border-slate-800">
             <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
               <div class="flex items-center gap-2">
-                <span class="material-symbols-outlined text-primary text-2xl">photo_library</span>
-                <h3 class="font-title-md font-bold text-on-surface">Collection Proof Photo</h3>
+                <span class="material-symbols-outlined text-primary text-2xl">compare</span>
+                <h3 id="citizen-proof-title" class="font-title-md font-bold text-on-surface">Collection Proof Photo</h3>
               </div>
               <button id="citizen-proof-modal-close" class="p-1.5 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
                 <span class="material-symbols-outlined text-2xl">close</span>
               </button>
             </div>
             <div id="citizen-proof-info" class="text-xs text-on-surface-variant font-medium"></div>
-            <div class="relative w-full aspect-video bg-slate-100 dark:bg-slate-800 rounded-2xl overflow-hidden flex items-center justify-center border border-outline-variant/30">
-              <div id="citizen-proof-loading" class="flex flex-col items-center justify-center text-slate-400 gap-2">
-                <span class="material-symbols-outlined text-3xl animate-spin">sync</span>
-                <span class="text-xs font-medium">Retrieving collection proof photo...</span>
+            <div id="citizen-proof-grid" class="grid grid-cols-1 gap-3">
+              <div id="citizen-before-panel" class="hidden rounded-2xl overflow-hidden border border-amber-200 bg-slate-100 dark:bg-slate-800">
+                <div class="px-3 py-1.5 bg-amber-100 text-amber-900 text-xs font-bold uppercase tracking-wider">Before (Citizen Waste Photo)</div>
+                <div class="relative w-full aspect-video flex items-center justify-center">
+                  <img id="citizen-before-img" class="w-full h-full object-contain hidden" alt="Before Waste Photo">
+                  <span id="citizen-before-empty" class="text-xs text-slate-400">Loading before photo...</span>
+                </div>
               </div>
-              <div id="citizen-proof-error" class="hidden flex flex-col items-center justify-center text-error p-4 text-center gap-2">
-                <span class="material-symbols-outlined text-3xl">broken_image</span>
-                <span id="citizen-proof-error-msg" class="text-xs font-medium">Unable to load proof photo.</span>
+              <div id="citizen-after-panel" class="relative w-full rounded-2xl overflow-hidden border border-outline-variant/30 bg-slate-100 dark:bg-slate-800">
+                <div id="citizen-after-header" class="hidden px-3 py-1.5 bg-emerald-100 text-emerald-900 text-xs font-bold uppercase tracking-wider">After (Driver Clean Photo)</div>
+                <div class="relative w-full aspect-video flex items-center justify-center">
+                  <div id="citizen-proof-loading" class="flex flex-col items-center justify-center text-slate-400 gap-2">
+                    <span class="material-symbols-outlined text-3xl animate-spin">sync</span>
+                    <span class="text-xs font-medium">Retrieving collection proof photo...</span>
+                  </div>
+                  <div id="citizen-proof-error" class="hidden flex flex-col items-center justify-center text-error p-4 text-center gap-2">
+                    <span class="material-symbols-outlined text-3xl">broken_image</span>
+                    <span id="citizen-proof-error-msg" class="text-xs font-medium">Unable to load proof photo.</span>
+                  </div>
+                  <img id="citizen-proof-img" class="w-full h-full object-contain hidden" alt="Collection Proof Photo">
+                </div>
               </div>
-              <img id="citizen-proof-img" class="w-full h-full object-contain hidden" alt="Collection Proof Photo">
             </div>
             <div class="flex justify-end pt-2">
               <button id="citizen-proof-modal-dismiss" class="px-5 py-2.5 bg-primary text-on-primary text-sm font-medium rounded-full active:scale-95 transition-transform">
@@ -658,19 +883,25 @@ function closeCitizenProofModal() {
         URL.revokeObjectURL(_citizenProofObjectUrl);
         _citizenProofObjectUrl = null;
     }
-    const imgEl = document.getElementById('citizen-proof-img');
-    if (imgEl) {
-        imgEl.onload = null;
-        imgEl.onerror = null;
-        imgEl.removeAttribute('src');
-        imgEl.classList.add('hidden');
+    if (_citizenBeforeObjectUrl) {
+        URL.revokeObjectURL(_citizenBeforeObjectUrl);
+        _citizenBeforeObjectUrl = null;
     }
+    ['citizen-proof-img', 'citizen-before-img'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) {
+            el.onload = null;
+            el.onerror = null;
+            el.removeAttribute('src');
+            el.classList.add('hidden');
+        }
+    });
 }
 
-async function viewCitizenProofPhoto(proofUrl, complaintId, wasteType, area) {
-    if (!proofUrl) {
+async function viewCitizenProofPhoto(proofUrl, complaintId, wasteType, area, beforeUrl = '') {
+    if (!proofUrl && !beforeUrl) {
         if (typeof window.showToast === 'function') {
-            window.showToast('No proof photo is available for this report.', 'info');
+            window.showToast('No photo is available for this report.', 'info');
         }
         return;
     }
@@ -684,24 +915,57 @@ async function viewCitizenProofPhoto(proofUrl, complaintId, wasteType, area) {
         URL.revokeObjectURL(_citizenProofObjectUrl);
         _citizenProofObjectUrl = null;
     }
+    if (_citizenBeforeObjectUrl) {
+        URL.revokeObjectURL(_citizenBeforeObjectUrl);
+        _citizenBeforeObjectUrl = null;
+    }
 
     const modal = ensureCitizenProofModal();
+    const titleEl = document.getElementById('citizen-proof-title');
     const infoEl = document.getElementById('citizen-proof-info');
+    const gridEl = document.getElementById('citizen-proof-grid');
+    const beforePanel = document.getElementById('citizen-before-panel');
+    const beforeImg = document.getElementById('citizen-before-img');
+    const beforeEmpty = document.getElementById('citizen-before-empty');
+    const afterPanel = document.getElementById('citizen-after-panel');
+    const afterHeader = document.getElementById('citizen-after-header');
     const loadingEl = document.getElementById('citizen-proof-loading');
     const errorEl = document.getElementById('citizen-proof-error');
     const errorMsgEl = document.getElementById('citizen-proof-error-msg');
     const imgEl = document.getElementById('citizen-proof-img');
 
-    if (imgEl) {
-        imgEl.onload = null;
-        imgEl.onerror = null;
-        imgEl.removeAttribute('src');
-        imgEl.classList.add('hidden');
+    [imgEl, beforeImg].forEach((el) => {
+        if (el) {
+            el.onload = null;
+            el.onerror = null;
+            el.removeAttribute('src');
+            el.classList.add('hidden');
+        }
+    });
+
+    const hasBoth = Boolean(beforeUrl && proofUrl);
+    if (titleEl) {
+        titleEl.textContent = hasBoth ? 'Before & After Cleanup Comparison' : (beforeUrl && !proofUrl ? 'Reported Waste Photo' : 'Collection Proof Photo');
+    }
+    if (gridEl) {
+        gridEl.className = hasBoth ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : 'grid grid-cols-1 gap-3';
+    }
+    if (beforePanel) {
+        beforePanel.classList.toggle('hidden', !beforeUrl);
+    }
+    if (afterPanel) {
+        afterPanel.classList.toggle('hidden', !proofUrl);
+    }
+    if (afterHeader) {
+        afterHeader.classList.toggle('hidden', !hasBoth);
+    }
+    if (beforeEmpty) {
+        beforeEmpty.textContent = 'Loading before photo...';
+        beforeEmpty.classList.remove('hidden');
     }
 
-    const taskId = proofUrl.split('/').filter(Boolean).pop();
     if (infoEl) {
-        infoEl.textContent = `Report #${complaintId} (Task #${taskId}) · ${wasteType || 'General'} Waste in ${area || 'Municipal Area'}`;
+        infoEl.textContent = `Report #${complaintId} · ${wasteType || 'General'} Waste in ${area || 'Municipal Area'}`;
     }
 
     loadingEl?.classList.remove('hidden');
@@ -709,6 +973,29 @@ async function viewCitizenProofPhoto(proofUrl, complaintId, wasteType, area) {
     modal.classList.remove('hidden');
 
     _citizenAbortController = new AbortController();
+
+    if (beforeUrl && beforeImg) {
+        API.fetchProofPhotoBlob(beforeUrl, { signal: _citizenAbortController.signal })
+            .then((blob) => {
+                if (currentGen !== _citizenRequestGen) return;
+                _citizenBeforeObjectUrl = URL.createObjectURL(blob);
+                beforeImg.onload = () => {
+                    if (currentGen !== _citizenRequestGen) return;
+                    beforeEmpty?.classList.add('hidden');
+                    beforeImg.classList.remove('hidden');
+                };
+                beforeImg.src = _citizenBeforeObjectUrl;
+            })
+            .catch((err) => {
+                if (currentGen !== _citizenRequestGen || err.name === 'AbortError') return;
+                if (beforeEmpty) beforeEmpty.textContent = 'Before photo unavailable';
+            });
+    }
+
+    if (!proofUrl) {
+        loadingEl?.classList.add('hidden');
+        return;
+    }
 
     try {
         const blob = await API.fetchProofPhotoBlob(proofUrl, { signal: _citizenAbortController.signal });
@@ -750,8 +1037,8 @@ if (!window._citizenProofDelegationBound) {
         const btn = e.target.closest('button[data-action="view-citizen-proof"]');
         if (btn) {
             e.stopPropagation();
-            const { proofUrl, complaintId, wasteType, area } = btn.dataset;
-            viewCitizenProofPhoto(proofUrl, complaintId, wasteType, area);
+            const { proofUrl, beforeUrl, complaintId, wasteType, area } = btn.dataset;
+            viewCitizenProofPhoto(proofUrl || '', complaintId, wasteType, area, beforeUrl || '');
         }
     });
 }
@@ -767,5 +1054,9 @@ window.addEventListener('beforeunload', () => {
     if (_citizenProofObjectUrl) {
         URL.revokeObjectURL(_citizenProofObjectUrl);
         _citizenProofObjectUrl = null;
+    }
+    if (_citizenBeforeObjectUrl) {
+        URL.revokeObjectURL(_citizenBeforeObjectUrl);
+        _citizenBeforeObjectUrl = null;
     }
 });

@@ -218,6 +218,33 @@
 </label>
 </div>
 </div>
+<!-- Waste Photo (Before Cleanup) -->
+<div class="space-y-sm">
+<label class="block text-label-lg font-label-lg text-on-surface ml-1">Waste Photo (Before Cleanup — Optional)</label>
+<div id="waste-photo-dropzone" class="bg-surface-container-lowest border-2 border-dashed border-outline-variant rounded-xl p-md text-center hover:border-primary transition-colors">
+<input id="waste-photo-input" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" class="hidden" />
+<div id="waste-photo-placeholder" class="flex flex-col items-center justify-center gap-2 py-2">
+<span class="material-symbols-outlined text-primary text-3xl">add_a_photo</span>
+<p class="text-body-md text-on-surface font-medium">Upload or capture a photo of the waste</p>
+<p class="text-label-sm text-on-surface-variant">JPG, PNG, or WEBP (max 5 MB) — shown side-by-side with cleanup proof</p>
+<button id="btn-choose-waste-photo" type="button" class="mt-1 px-4 py-2 rounded-full bg-secondary-container text-on-secondary-container text-label-lg font-semibold hover:opacity-90 active:scale-95 transition-all">Choose Photo</button>
+</div>
+<div id="waste-photo-preview-wrap" class="hidden space-y-2">
+<img id="waste-photo-preview" alt="Selected waste preview" class="w-full max-h-52 object-cover rounded-lg border border-outline-variant/40" />
+<div id="waste-ai-status" class="hidden text-left rounded-xl p-3 border text-xs space-y-1">
+<div class="flex items-center justify-between gap-2">
+<span id="waste-ai-badge" class="font-bold flex items-center gap-1.5"></span>
+<span id="waste-ai-meta" class="text-[11px] opacity-80"></span>
+</div>
+<p id="waste-ai-summary" class="leading-relaxed"></p>
+</div>
+<div class="flex items-center justify-between text-xs text-on-surface-variant px-1">
+<span id="waste-photo-name" class="truncate max-w-[220px]"></span>
+<button id="btn-remove-waste-photo" type="button" class="text-error font-semibold hover:underline">Remove</button>
+</div>
+</div>
+</div>
+</div>
 <!-- Additional Details -->
 <div class="space-y-sm">
 <label class="block text-label-lg font-label-lg text-on-surface ml-1">Issue Description (Optional)</label>

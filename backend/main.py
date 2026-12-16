@@ -120,6 +120,8 @@ async def lifespan(app: FastAPI):
                     cols = [r[1] for r in res.fetchall()]
                     if "proof_photo_url" not in cols:
                         await conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN proof_photo_url VARCHAR"))
+                    if tbl == "complaints" and "before_photo_url" not in cols:
+                        await conn.execute(text("ALTER TABLE complaints ADD COLUMN before_photo_url VARCHAR"))
                 except Exception as ex:
                     logger.warning(f"Could not ensure proof_photo_url on {tbl}: {ex}")
         logger.info("SQLite database tables ensured.")
@@ -131,7 +133,7 @@ async def lifespan(app: FastAPI):
 _is_production = os.getenv("ENVIRONMENT") == "production"
 app = FastAPI(
     title="SCOS Async Enterprise API",
-    version="2.0.0",
+    version="2.1.0",
     lifespan=lifespan,
     docs_url=None if _is_production else "/docs",
     redoc_url=None if _is_production else "/redoc",
@@ -221,7 +223,7 @@ else:
 
 @app.get("/health")
 async def health_check():
-    return {"status": "healthy", "version": "2.0.0"}
+    return {"status": "healthy", "version": "2.1.0"}
 
 
 @app.get("/", include_in_schema=False)

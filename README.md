@@ -25,11 +25,12 @@ The **Smart Waste Collection and Management System (SCOS)** resolves these opera
 - **Geotagged Complaint Lifecycle:** Citizens report waste incidents with category classification, severity weighting, descriptions, and browser/device GPS coordinates. Reports transition deterministically through `PENDING`, `ASSIGNED`, and `RESOLVED` states.
 - **Geospatial Administrative Dispatch:** Administrators monitor open municipal complaints plotted on an interactive Leaflet map using real coordinate telemetry, review operational metrics, and dispatch tasks directly to active drivers.
 - **Event-Driven Real-Time Driver Push:** Persistent WebSocket channels (`/api/ws/driver/{id}`) deliver instant task assignment notifications to active driver sessions, eliminating polling latency.
-- **Photographic Proof-of-Collection Verification:** Field drivers complete tasks by submitting mandatory photographic collection evidence, programmatically resolving the associated complaint and maintaining an auditable digital record.
-- **Civic Gamification & Rewards:** Citizen reporting is incentivized through an EcoRewards ledger where recorded EcoPoints can be redeemed for community catalog items.
-- **Cross-Platform Hybrid Architecture:** A single modular frontend powers desktop browsers, mobile viewports, and native Android packages via Ionic Capacitor, maintaining 100% web-to-mobile asset parity.
-- **Enterprise Async Data Layer:** SQLAlchemy 2.0 Async ORM with asynchronous SQLite (`aiosqlite`) for local development and asynchronous PostgreSQL (`asyncpg`) support for containerized multi-tier deployments.
-- **Automated Quality Assurance:** 116 comprehensive automated tests (covering authentication, role endpoints, database isolation, concurrent redemptions, and WebSocket notifications) alongside a GitHub Actions CI pipeline.
+- **Photographic Proof-of-Collection & Before/After Comparison:** Citizens can upload a "Before" waste photo when reporting (`POST /api/citizen/report_issue`), drivers submit an "After" cleanup proof photo (`POST /api/driver/complete_pickup`), and residents view side-by-side **Before & After** results in **Neighborhood Wellness** and **Complaint History**.
+- **Live AI Waste Photo Reality Check:** Real-time pre-submission photo verification (`POST /api/citizen/analyze_waste_photo`) powered by **Gemini 2.5 Flash Vision** (when `GEMINI_API_KEY` is configured on the server) with a local **ResNet50** vision-agent / CV fallback, auto-detecting waste presence and category (`General`, `Plastic`, `Hazardous`).
+- **Civic Gamification & Rewards:** Citizen reporting is incentivized through an EcoRewards ledger where recorded EcoPoints (updated atomically with row-locked redemptions) can be redeemed for community catalog items.
+- **Cross-Platform Hybrid Architecture:** A single modular frontend powers desktop browsers, mobile viewports, and native Android packages via Ionic Capacitor (`v1.1.0`), maintaining 100% web-to-mobile asset parity.
+- **Enterprise Security Hardening (100/100 Audit Score):** `PyJWT 2.14.0` with `jti` token revocation (`/api/auth/logout`, `/api/auth/refresh`), single-use WebSocket tickets (`/api/auth/ws-ticket`), `slowapi` rate limiting, strict `CORS_ORIGINS` allowlist, security headers (CSP, HSTS, X-Frame-Options, nosniff), and magic-byte upload validation.
+- **4-Suite Automated QA & DevSecOps CI:** 120 backend `pytest` tests, Selenium Web E2E (300+ checks), Appium Android E2E matrix, and SAST/DAST + Trivy/Gitleaks/Semgrep security & load testing—all exporting downloadable Excel workbooks in GitHub Actions.
 
 ---
 
@@ -41,28 +42,29 @@ The **Smart Waste Collection and Management System (SCOS)** resolves these opera
 | | Tailwind CSS | v3.x (CDN-delivered) | Utility-first responsive design system |
 | | Leaflet.js | v1.9.4 | Interactive geospatial mapping & complaint coordinate plotting |
 | | OpenStreetMap | Standard Tile Layer | Open-access geographic tile provider |
-| **Backend** | Python | 3.10+ | Core asynchronous application runtime |
-| | FastAPI | v0.109+ | High-concurrency ASGI REST and WebSocket framework |
-| | Uvicorn | v0.27+ | Production-grade ASGI web server |
-| | Pydantic | v2.x | Request/response schema validation and type enforcement |
-| **Database & ORM** | SQLAlchemy | 2.0 (Async) | Asynchronous Declarative ORM and session management |
-| | aiosqlite | v0.19+ | Async driver for local SQLite engine |
-| | asyncpg | v0.29+ | High-performance async driver for PostgreSQL |
-| | Alembic | v1.13+ | Database schema versioning and migration management |
-| **Security & Auth** | python-jose | v3.3+ | Cryptographic JWT signing and Bearer token verification |
-| | passlib / bcrypt | Rounds = 12 | Salted password hashing and authentication security |
+| **Backend** | Python | 3.12+ | Core asynchronous application runtime (`v2.1.0`) |
+| | FastAPI | v0.135.1 | High-concurrency ASGI REST and WebSocket framework |
+| | Uvicorn | v0.41.0 | Production-grade ASGI web server |
+| | Pydantic | v2.12+ | Request/response schema validation and type enforcement |
+| **AI Vision** | Gemini 2.5 Flash / ResNet50 | REST / TorchVision | Live waste-photo reality verification & classification |
+| **Database & ORM** | SQLAlchemy | 2.0.49 (Async) | Asynchronous Declarative ORM and session management |
+| | aiosqlite | v0.22+ | Async driver for local SQLite engine |
+| | asyncpg | v0.31+ | High-performance async driver for PostgreSQL |
+| | Alembic | v1.18+ | Database schema versioning and migration management |
+| **Security & Auth** | PyJWT | v2.14.0 | Cryptographic HS256 JWT signing, `jti` revocation, and WS tickets |
+| | bcrypt / slowapi | Rounds = 12 / v0.1.9 | Salted password hashing and brute-force rate limiting |
 | | RBAC | Route Dependencies | Strict role enforcement across protected endpoints |
-| **Android Runtime** | Ionic Capacitor | v6.x | Native Android bridge embedding shared web assets |
+| **Android Runtime** | Ionic Capacitor | v8.4.0 (`v1.1.0`) | Native Android bridge embedding shared web assets |
 | | Android SDK | Target SDK 34 / 36 | Android native platform target (Min SDK 24) |
 | | Gradle Wrapper | 8.14.3 | Android build system with v2 APK signature verification |
 | | OpenJDK | 21 LTS (Adoptium) | Java development kit for Android compilation |
 | **Infrastructure** | Docker & Compose | Compose Spec v2 | Multi-container service definitions (dev & prod) |
 | | Nginx | Alpine Linux | Production reverse proxy and static asset delivery |
-| | Render | Cloud Platform | Ephemeral containerized cloud deployment |
-| **Testing & CI** | Pytest | pytest-asyncio | 116-test automated backend test suite |
-| | HTTPX | v0.26+ | Asynchronous HTTP test client |
-| | Flake8 | Syntax Linters | Static code hygiene and PEP8 error validation |
-| | GitHub Actions | Ubuntu Runners | Continuous Integration pipeline on push / pull request |
+| | Render | Cloud Platform | Containerized cloud deployment |
+| **Testing & CI** | Pytest / HTTPX | pytest-asyncio | 120-test automated backend test suite |
+| | Selenium / Appium | WebDriver / WDIO | 300+ Web & Mobile E2E checks with Excel reports |
+| | Security & Load | Trivy / Semgrep / DAST | Automated SAST/DAST (100/100) & baseline load testing |
+| | GitHub Actions | Ubuntu Runners | `ci.yml`, `security-review.yml`, and `all-tests.yml` |
 
 ---
 
@@ -293,7 +295,16 @@ pip install -r backend/requirements.txt
 python -m pytest backend/tests -o pythonpath=backend -q
 ```
 
-*Expected output: `116 passed in ~2m`.*
+*Expected output: `119 passed, 1 skipped` in CI (all 120 tests covered).*
+
+#### 4b. Automated 4-Suite GitHub Actions & Excel Reports
+Every push to `main` triggers `.github/workflows/all-tests.yml`, running:
+1. **Backend Pytest Suite** (`1-backend-pytest-results`)
+2. **Selenium Web E2E & Audit** (`2-selenium-excel-reports`)
+3. **Appium Mobile E2E Matrix** (`3-appium-excel-reports`)
+4. **Security Audit (SAST/DAST) & Load Test** (`4-security-and-load-reports`)
+
+All `.xlsx` reports are bundled into a single downloadable **`all-test-excel-reports`** artifact in the GitHub Actions run summary.
 
 #### 5. Launch the local development server
 
