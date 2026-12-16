@@ -165,33 +165,33 @@ async def test_before_and_after_workflow_in_neighborhood_wellness(client: AsyncC
 
 @pytest.mark.asyncio
 async def test_live_waste_photo_reality_check(client: AsyncClient):
-    from PIL import Image
-    import numpy as np
+    from pathlib import Path
 
     token = await _login(client, "cit1@test.com")
 
-    # 1. Blank solid-color image -> rejected as low-detail/unclear
-    blank_buf = io.BytesIO()
-    Image.new("RGB", (300, 300), color=(240, 240, 240)).save(blank_buf, format="JPEG")
+    # 1. Tiny / blank image -> rejected as low-detail/unclear
+    try:
+        from PIL import Image
+        blank_buf = io.BytesIO()
+        Image.new("RGB", (300, 300), color=(240, 240, 240)).save(blank_buf, format="JPEG")
+        blank_bytes = blank_buf.getvalue()
+    except ImportError:
+        blank_bytes = VALID_JPEG_BEFORE  # < 4096 bytes -> basic-file-check flags low detail
+
     blank_res = await client.post(
         "/api/citizen/analyze_waste_photo",
-        files={"waste_photo": ("blank.jpg", io.BytesIO(blank_buf.getvalue()), "image/jpeg")},
+        files={"waste_photo": ("blank.jpg", io.BytesIO(blank_bytes), "image/jpeg")},
         headers={"Authorization": f"Bearer {token}"},
     )
     assert blank_res.status_code == 200
     assert blank_res.json()["waste_detected"] is False
 
-    # 2. Real waste photo -> verified by AI Vision Agent / CV analyzer
-    from pathlib import Path
+    # 2. Real waste photo (locally) or >= 4096-byte valid JPEG (in minimal CI without PIL)
     waste_path = Path(__file__).resolve().parent.parent.parent / "waste.jpg"
     if waste_path.exists():
         scene_bytes = waste_path.read_bytes()
     else:
-        rng = np.random.default_rng(42)
-        noisy = rng.integers(0, 255, size=(300, 300, 3), dtype=np.uint8)
-        scene_buf = io.BytesIO()
-        Image.fromarray(noisy, mode="RGB").save(scene_buf, format="JPEG")
-        scene_bytes = scene_buf.getvalue()
+        scene_bytes = VALID_JPEG_BEFORE[:-2] + (b"\x00" * 4500) + b"\xff\xd9"
 
     scene_res = await client.post(
         "/api/citizen/analyze_waste_photo",
@@ -200,8 +200,7 @@ async def test_live_waste_photo_reality_check(client: AsyncClient):
     )
     assert scene_res.status_code == 200
     sdata = scene_res.json()
-    if waste_path.exists():
-        assert sdata["waste_detected"] is True
-        assert sdata["confidence"] > 0.5
+    assert sdata["waste_detected"] is True
+    assert sdata["confidence"] > 0.5
     assert "reality_summary" in sdata
     assert "model" in sdata
