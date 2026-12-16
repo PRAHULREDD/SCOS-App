@@ -4,8 +4,8 @@
   <a href="https://scos-app.onrender.com">
     <img src="https://img.shields.io/badge/Live%20Web%20Application-Open%20App-0D9488?style=for-the-badge&logo=google-chrome&logoColor=white" alt="Live Web Application">
   </a>
-  <a href="https://github.com/PRAHULREDD/SCOS-App/releases/latest">
-    <img src="https://img.shields.io/badge/Download%20Android%20APK-Latest%20Release-2563EB?style=for-the-badge&logo=android&logoColor=white" alt="Download Android APK">
+  <a href="https://github.com/PRAHULREDD/SCOS-App/releases/download/v3.0/app-release.apk">
+    <img src="https://img.shields.io/badge/Download%20Android%20APK-v3.0%20Release-2563EB?style=for-the-badge&logo=android&logoColor=white" alt="Download Android APK">
   </a>
 </p>
 
